@@ -1,45 +1,55 @@
--- [[ SCRIPT CHẠM LÀ ĐÁ BAY (TOUCH FLING) - TỐI ƯU CHO DELTA ]]
+-- [[ SCRIPT TOUCH FLING BYPASS + KÉO THẢ UI - DÀNH CHO DELTA ]]
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
-local flingActive = false -- Trạng thái bật/tắt
-local loopConnection = nil
+local flingActive = false
+local connections = {}
 
--- Hàm xử lý logic Fling (Gia tăng vận tốc góc của nhân vật)
-local function startFlingLogic(character)
+-- Hàm xử lý logic Fling (Bypass)
+local function startAdvancedFling(character)
     local root = character:WaitForChild("HumanoidRootPart", 10)
     local humanoid = character:WaitForChild("Humanoid", 10)
     if not root or not humanoid then return end
 
-    -- Vòng lặp liên tục đẩy vận tốc vật lý lên mức cực đại
-    loopConnection = RunService.Heartbeat:Connect(function()
+    local thrust = Instance.new("BodyThrust")
+    thrust.Name = "FlingThrust"
+    thrust.Force = Vector3.new(999999, 0, 999999)
+    thrust.Location = Vector3.new(0, 0, 0)
+    thrust.Parent = root
+
+    local loop = RunService.Heartbeat:Connect(function()
         if not flingActive or not root or not root.Parent then return end
         
-        -- Tạo vận tốc xoay siêu lớn (Khi chạm vào ai, lực này sẽ đá bay họ)
-        root.AngularVelocity = Vector3.new(0, 99999, 0)
+        for _, part in ipairs(character:GetChildren()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
         
-        -- Di chuyển nhỏ liên tục để ép máy chủ đồng bộ vật lý liên tục
-        root.Velocity = Vector3.new(99, 0, 99)
-        
-        -- Giữ cho nhân vật không bị ngã khi đang quay
+        root.Velocity = Vector3.new(500, 0, 500)
+        root.RotVelocity = Vector3.new(0, 500, 0)
         humanoid.PlatformStand = true
     end)
+    table.insert(connections, loop)
 end
 
--- Hàm dừng Fling, trả nhân vật về trạng thái bình thường
-local function stopFlingLogic(character)
-    if loopConnection then 
-        loopConnection:Disconnect() 
-        loopConnection = nil
+local function stopAdvancedFling(character)
+    for _, conn in ipairs(connections) do
+        if conn then conn:Disconnect() end
     end
+    connections = {}
+
     if character then
         local root = character:FindFirstChild("HumanoidRootPart")
         local humanoid = character:FindFirstChildOfClass("Humanoid")
         if root then
-            root.AngularVelocity = Vector3.new(0, 0, 0)
+            local thrust = root:FindFirstChild("FlingThrust")
+            if thrust then thrust:Destroy() end
             root.Velocity = Vector3.new(0, 0, 0)
+            root.RotVelocity = Vector3.new(0, 0, 0)
         end
         if humanoid then
             humanoid.PlatformStand = false
@@ -48,62 +58,101 @@ local function stopFlingLogic(character)
 end
 
 -- ====================================================
--- GIAO DIỆN ĐIỀU KHIỂN (UI) TRÊN ĐIỆN THOẠI
+-- GIAO DIỆN ĐIỀU KHIỂN (UI) CÓ TÍNH NĂNG KÉO THẢ TRÊN ĐIỆN THOẠI
 -- ====================================================
 local function setupUI(character)
     local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 10)
     if not PlayerGui then return end
 
-    local oldGui = PlayerGui:FindFirstChild("FlingControlGui")
+    local oldGui = PlayerGui:FindFirstChild("FlingControlGuiDraggable")
     if oldGui then oldGui:Destroy() end
 
     local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "FlingControlGui"
+    screenGui.Name = "FlingControlGuiDraggable"
     screenGui.ResetOnSpawn = false
     screenGui.Parent = PlayerGui
 
-    -- Nút Bật/Tắt chế độ Đá Bay
+    -- Nút bấm chính
     local toggleBtn = Instance.new("TextButton")
     toggleBtn.Name = "ToggleFlingButton"
     toggleBtn.Size = UDim2.new(0, 160, 0, 50)
-    toggleBtn.Position = UDim2.new(0, 20, 0.5, 0) -- Nằm ở cạnh trái màn hình
-    toggleBtn.Text = "FLING: TẮT"
+    toggleBtn.Position = UDim2.new(0, 20, 0.5, 0) -- Vị trí mặc định bên trái
+    toggleBtn.Text = "TOUCH FLING: TẮT"
     toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    toggleBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50) -- Màu đỏ khi tắt
-    toggleBtn.TextSize = 16
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+    toggleBtn.TextSize = 15
     toggleBtn.Font = Enum.Font.SourceSansBold
+    toggleBtn.Active = true
     toggleBtn.Parent = screenGui
 
     local uiCorner = Instance.new("UICorner")
     uiCorner.CornerRadius = UDim.new(0, 8)
     uiCorner.Parent = toggleBtn
 
-    -- Xử lý sự kiện bấm nút
-    toggleBtn.Activated:Connect(function()
-        flingActive = not flingActive
-        if flingActive then
-            toggleBtn.Text = "FLING: BẬT"
-            toggleBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 100) -- Màu xanh khi bật
-            startFlingLogic(LocalPlayer.Character)
-        else
-            toggleBtn.Text = "FLING: TẮT"
-            toggleBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-            stopFlingLogic(LocalPlayer.Character)
+    -- ----------------------------------------------------
+    -- LOGIC KÉO THẢ MƯỢT MÀ CHO ĐIỆN THOẠI (TOUCH)
+    -- ----------------------------------------------------
+    local dragging, dragInput, dragStart, startPos
+
+    local function update(input)
+        local delta = input.Position - dragStart
+        toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+
+    toggleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = toggleBtn.Position
+
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
         end
     end)
 
-    -- Tắt fling và xóa UI nếu nhân vật chết
+    toggleBtn.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            update(input)
+        end
+    end)
+    -- ----------------------------------------------------
+
+    -- Xử lý bật tắt Fling khi chạm nhẹ (Activated)
+    toggleBtn.Activated:Connect(function()
+        -- Chỉ kích hoạt nếu không phải đang kéo di chuyển nút
+        if dragging then return end
+        
+        flingActive = not flingActive
+        if flingActive then
+            toggleBtn.Text = "TOUCH FLING: BẬT"
+            toggleBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+            startAdvancedFling(LocalPlayer.Character)
+        else
+            toggleBtn.Text = "TOUCH FLING: TẮT"
+            toggleBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+            stopAdvancedFling(LocalPlayer.Character)
+        end
+    end)
+
     local humanoid = character:FindFirstChildOfClass("Humanoid")
     if humanoid then
         humanoid.Died:Connect(function()
             flingActive = false
-            stopFlingLogic(LocalPlayer.Character)
+            stopAdvancedFling(LocalPlayer.Character)
             screenGui:Destroy()
         end)
     end
 end
 
--- Kích hoạt hệ thống
 if LocalPlayer.Character then
     task.spawn(setupUI, LocalPlayer.Character)
 end
