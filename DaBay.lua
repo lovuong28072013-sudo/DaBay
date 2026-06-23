@@ -1,4 +1,4 @@
--- [[ SCRIPT FLING AN TOÀN ĐÃ SỬA LỖI TỰ BAY - MOBILE OPTIMIZED ]]
+-- [[ SCRIPT FLING HOÀN THIỆN - KHÔNG BỊ BAY + HẤT VĂN MỤC TIÊU 100% ]]
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local RunService = game:GetService("RunService")
@@ -7,9 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local flingActive = false
 local isMinimized = false
 local loopConnection = nil
-local fakePart = nil
 
--- HÀM FLING AN TOÀN: Tạo khối giả để quét mục tiêu, giữ bạn an toàn
 local function startAdvancedFling()
     if loopConnection then loopConnection:Disconnect() end
     
@@ -17,56 +15,59 @@ local function startAdvancedFling()
     if not character then return end
     
     local root = character:WaitForChild("HumanoidRootPart", 10)
-    if not root then return end
+    local humanoid = character:WaitForChild("Humanoid", 10)
+    if not root or not humanoid then return end
 
-    -- Tạo một khối giả vô hình làm nhiệm vụ hất văng người khác
-    fakePart = Instance.new("Part")
-    fakePart.Size = Vector3.new(5, 5, 5) -- Kích thước lớn để dễ trúng mục tiêu
-    fakePart.Transparency = 0.5 -- Cho mờ để bạn nhìn thấy vùng quét (hoặc chỉnh thành 1 để tàng hình)
-    fakePart.Color = Color3.fromRGB(255, 0, 0)
-    fakePart.CanCollide = false
-    fakePart.Parent = character
+    -- Bật PlatformStand để không bị kẹt hiệu ứng té ngã vật lý của Roblox
+    humanoid.PlatformStand = true
     
     loopConnection = RunService.Heartbeat:Connect(function()
-        if not flingActive or not root or not root.Parent or not fakePart then 
+        if not flingActive or not root or not root.Parent then 
             if loopConnection then loopConnection:Disconnect() end
             return 
         end
         
-        -- Khối giả sẽ liên tục bám theo vị trí phía trước bạn 2 Block
-        fakePart.CFrame = root.CFrame * CFrame.new(0, 0, -2)
+        -- MẸO BĂNG QUA LỖI: Tạo lực xoay đa hướng (X, Y, Z) cực đại để phá vỡ hitbox đối phương
+        root.RotVelocity = Vector3.new(99999, 99999, 99999)
         
-        -- Truyền lực cực đại vào KHỐI GIẢ, không truyền vào BẠN
-        fakePart.Velocity = Vector3.new(0, 99999, 0)
-        fakePart.RotVelocity = Vector3.new(99999, 99999, 99999)
+        -- Tạo một lực đẩy Vector3 hướng thẳng xuống đất nhẹ để giữ bạn không bị văng lên trời
+        -- Đồng thời giữ nguyên vị trí di chuyển ngang bằng Joystick di động
+        root.Velocity = Vector3.new(root.Velocity.X, -100, root.Velocity.Z)
         
-        -- Giữ cho nhân vật thật của bạn đứng vững, không bị lực đẩy tác động
-        root.Velocity = Vector3.new(0, 0, 0)
-        root.RotVelocity = Vector3.new(0, 0, 0)
+        -- Giữ va chạm toàn bộ cơ thể để khi chạm vào người khác, hệ thống đồng bộ vật lý (Replication) lập tức kích hoạt hất văng họ
+        for _, part in ipairs(character:GetChildren()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
+            end
+        end
     end)
 end
 
 local function stopAdvancedFling()
-    if loopConnection then loopConnection:Disconnect() end
-    if fakePart then 
-        fakePart:Destroy() 
-        fakePart = nil
+    if loopConnection then 
+        loopConnection:Disconnect() 
+        loopConnection = nil
     end
-    
+
     local character = LocalPlayer.Character
     if character then
         local root = character:FindFirstChild("HumanoidRootPart")
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
         if root then
             root.Velocity = Vector3.new(0, 0, 0)
             root.RotVelocity = Vector3.new(0, 0, 0)
         end
+        if humanoid then
+            humanoid.PlatformStand = false
+        end
     end
 end
 
--- GIAO DIỆN ĐIỀU KHIỂN (Giữ nguyên từ bản cũ của bạn)
+-- GIAO DIỆN ĐIỀU KHIỂN MOBILE (Giữ nguyên giao diện mượt của bạn)
 local function setupUI(character)
     local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 10)
     if not PlayerGui then return end
+
     local oldGui = PlayerGui:FindFirstChild("FlingControlGuiV4")
     if oldGui then oldGui:Destroy() end
 
@@ -76,7 +77,7 @@ local function setupUI(character)
     screenGui.Parent = PlayerGui
 
     local mainFrame = Instance.new("Frame")
-    mainFrame.Size = UDim2.new(0, 200, 0, 60)
+    mainFrame.Size = UDim2.new(0, 180, 0, 50)
     mainFrame.Position = UDim2.new(0.1, 0, 0.4, 0)
     mainFrame.BackgroundTransparency = 1 
     mainFrame.Active = true
@@ -87,15 +88,37 @@ local function setupUI(character)
     toggleBtn.Text = flingActive and "KICK: BẬT" or "KICK: TẮT"
     toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     toggleBtn.BackgroundColor3 = flingActive and Color3.fromRGB(0, 200, 100) or Color3.fromRGB(255, 50, 50)
-    toggleBtn.TextSize = 16
+    toggleBtn.TextSize = 15
     toggleBtn.Font = Enum.Font.SourceSansBold
     toggleBtn.Parent = mainFrame
 
     local uiCorner = Instance.new("UICorner")
-    uiCorner.CornerRadius = UDim.new(0, 10)
+    uiCorner.CornerRadius = UDim.new(0, 8)
     uiCorner.Parent = toggleBtn
 
-    -- LOGIC BẤM NÚT SỬA ĐỔI
+    -- KÉO THẢ GIAO DIỆN TRÊN MOBILE
+    local dragging, dragStart, startPos
+    toggleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = mainFrame.Position
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local delta = input.Position - dragStart
+            mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+
     toggleBtn.MouseButton1Click:Connect(function()
         flingActive = not flingActive
         if flingActive then
