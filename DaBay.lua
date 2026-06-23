@@ -1,12 +1,12 @@
--- [[ SCRIPT FLING HOÀN THIỆN - KHÔNG BỊ BAY + HẤT VĂN MỤC TIÊU 100% ]]
+-- [[ SCRIPT FLING HOÀN THIỆN - CHỐNG BAY MÀU BẢN THÂN 100% ]]
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local flingActive = false
-local isMinimized = false
 local loopConnection = nil
+local originalCFrame = nil
 
 local function startAdvancedFling()
     if loopConnection then loopConnection:Disconnect() end
@@ -18,7 +18,8 @@ local function startAdvancedFling()
     local humanoid = character:WaitForChild("Humanoid", 10)
     if not root or not humanoid then return end
 
-    -- Bật PlatformStand để không bị kẹt hiệu ứng té ngã vật lý của Roblox
+    -- Lưu lại vị trí an toàn ban đầu của bạn
+    originalCFrame = root.CFrame
     humanoid.PlatformStand = true
     
     loopConnection = RunService.Heartbeat:Connect(function()
@@ -27,18 +28,23 @@ local function startAdvancedFling()
             return 
         end
         
-        -- MẸO BĂNG QUA LỖI: Tạo lực xoay đa hướng (X, Y, Z) cực đại để phá vỡ hitbox đối phương
-        root.RotVelocity = Vector3.new(99999, 99999, 99999)
-        
-        -- Tạo một lực đẩy Vector3 hướng thẳng xuống đất nhẹ để giữ bạn không bị văng lên trời
-        -- Đồng thời giữ nguyên vị trí di chuyển ngang bằng Joystick di động
-        root.Velocity = Vector3.new(root.Velocity.X, -100, root.Velocity.Z)
-        
-        -- Giữ va chạm toàn bộ cơ thể để khi chạm vào người khác, hệ thống đồng bộ vật lý (Replication) lập tức kích hoạt hất văng họ
+        -- MẸO CHỐNG CHẾT: Ép toàn bộ các bộ phận cơ thể KHÔNG va chạm với nhau và thế giới
+        -- Điều này ngăn phản lực từ đối thủ tác động ngược lại làm bạn bị văng
         for _, part in ipairs(character:GetChildren()) do
             if part:IsA("BasePart") then
-                part.CanCollide = true
+                part.CanCollide = false
             end
+        end
+        
+        -- Tạo lực xoay hỗn loạn cực đại để xé toạc hitbox của đối phương khi sượt qua
+        root.RotVelocity = Vector3.new(0, 999999, 0)
+        
+        -- Giữ trọng lực kéo xuống nhẹ để bám đất, không bị bắn vọt lên trời
+        root.Velocity = Vector3.new(root.Velocity.X, -50, root.Velocity.Z)
+        
+        -- Ép Server liên tục nhận diện quyền vật lý từ phía bạn (Bắt buộc phải có)
+        if sethiddenproperty then
+            sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
         end
     end)
 end
@@ -56,23 +62,33 @@ local function stopAdvancedFling()
         if root then
             root.Velocity = Vector3.new(0, 0, 0)
             root.RotVelocity = Vector3.new(0, 0, 0)
+            -- Đưa bạn trở lại vị trí an toàn nếu bị lag văng đi xa
+            if originalCFrame then
+                root.CFrame = originalCFrame
+            end
         end
         if humanoid then
             humanoid.PlatformStand = false
         end
+        -- Trả lại va chạm bình thường khi tắt tool
+        for _, part in ipairs(character:GetChildren()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
+            end
+        end
     end
 end
 
--- GIAO DIỆN ĐIỀU KHIỂN MOBILE (Giữ nguyên giao diện mượt của bạn)
+-- GIAO DIỆN ĐIỀU KHIỂN MOBILE
 local function setupUI(character)
     local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 10)
     if not PlayerGui then return end
 
-    local oldGui = PlayerGui:FindFirstChild("FlingControlGuiV4")
+    local oldGui = PlayerGui:FindFirstChild("FlingControlGuiV6")
     if oldGui then oldGui:Destroy() end
 
     local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "FlingControlGuiV4"
+    screenGui.Name = "FlingControlGuiV6"
     screenGui.ResetOnSpawn = false
     screenGui.Parent = PlayerGui
 
@@ -85,7 +101,7 @@ local function setupUI(character)
 
     local toggleBtn = Instance.new("TextButton")
     toggleBtn.Size = UDim2.new(1, 0, 1, 0) 
-    toggleBtn.Text = flingActive and "KICK: BẬT" or "KICK: TẮT"
+    toggleBtn.Text = flingActive and "FLING: BẬT" or "FLING: TẮT"
     toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     toggleBtn.BackgroundColor3 = flingActive and Color3.fromRGB(0, 200, 100) or Color3.fromRGB(255, 50, 50)
     toggleBtn.TextSize = 15
@@ -96,7 +112,7 @@ local function setupUI(character)
     uiCorner.CornerRadius = UDim.new(0, 8)
     uiCorner.Parent = toggleBtn
 
-    -- KÉO THẢ GIAO DIỆN TRÊN MOBILE
+    -- KÉO THẢ TRÊN MOBILE
     local dragging, dragStart, startPos
     toggleBtn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -122,11 +138,11 @@ local function setupUI(character)
     toggleBtn.MouseButton1Click:Connect(function()
         flingActive = not flingActive
         if flingActive then
-            toggleBtn.Text = "KICK: BẬT"
+            toggleBtn.Text = "FLING: BẬT"
             toggleBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
             task.spawn(startAdvancedFling)
         else
-            toggleBtn.Text = "KICK: TẮT"
+            toggleBtn.Text = "FLING: TẮT"
             toggleBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
             stopAdvancedFling()
         end
